@@ -1375,6 +1375,9 @@ get_query_to_xml (struct netconf_session *session, xmlNode *rpc, GNode *query,
     {
         GString *qpath = g_string_new ("");
         GList *paths = generate_apteryx_query_node_paths (query, qpath, NULL);
+        /* (no filter gets everything) */
+        if (!query && !is_filter)
+            paths = g_list_append (paths, g_strdup ("/"));
         for (GList *iter = paths; iter; iter = iter->next)
             NOTICE ("%s: %s@%s id:%u path:%s\n",
                     (schflags & SCH_F_CONFIG) ? "GET-CONFIG" : "GET",
