@@ -145,14 +145,21 @@ rm -f $BUILD/apteryx-netconf.sock
 # TEST_WRAPPER="gdb -ex run --args"
 # TEST_WRAPPER="valgrind --leak-check=full"
 # TEST_WRAPPER="valgrind --tool=cachegrind"
-G_SLICE=always-malloc LD_LIBRARY_PATH=$BUILD/usr/lib \
-        $TEST_WRAPPER ../apteryx-netconf $PARAM -m $BUILD/etc/apteryx/schema/ -l netconf-logging-options --unix $BUILD/apteryx-netconf.sock
-rc=$?; if [[ $rc != 0 ]]; then quit $rc; fi
+# (its messages are kept, line by line, in apteryx-netconf.log for the tests to check)
+NETCONF="stdbuf -oL $TEST_WRAPPER ../apteryx-netconf $PARAM -m $BUILD/etc/apteryx/schema/ -l netconf-logging-options --unix $BUILD/apteryx-netconf.sock"
+if [ "$ACTION" == "test" ]; then
+        G_SLICE=always-malloc LD_LIBRARY_PATH=$BUILD/usr/lib $NETCONF > $BUILD/apteryx-netconf.log 2>&1
+        rc=$?
+else
+        G_SLICE=always-malloc LD_LIBRARY_PATH=$BUILD/usr/lib $NETCONF 2>&1 | tee $BUILD/apteryx-netconf.log
+        rc=${PIPESTATUS[0]}
+fi
+if [[ $rc != 0 ]]; then quit $rc; fi
 sleep 0.5
 cd $BUILD/../
 
 if [ "$ACTION" == "test" ]; then
-        python3 -m pytest -v
+        python3 -m pytest -v "${@:2}"
         rc=$?; if [[ $rc != 0 ]]; then quit $rc; fi
 fi
 
