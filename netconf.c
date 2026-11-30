@@ -1966,20 +1966,12 @@ _handle_default_operation (xmlNode *action, char **def_op_pt)
     return true;
 }
 
-static char *
-split_path_value (char *path)
+/* The value an edit sets at the path ("" for none) */
+static const char *
+edit_value (GNode *tree, const char *path)
 {
-    char *value = strrchr (path, '/');
-    if (value)
-    {
-        *value = '\0';
-        value++;
-    }
-    if (!value || strlen (value) == 0)
-    {
-        value = "";
-    }
-    return value;
+    GNode *node = apteryx_path_node (tree, path);
+    return node && APTERYX_HAS_VALUE (node) ? APTERYX_VALUE (node) : "";
 }
 
 static bool
@@ -2181,8 +2173,6 @@ handle_edit (struct netconf_session *session, xmlNode * rpc)
 
     if ((logging & LOG_EDIT_CONFIG))
     {
-        char *value;
-
         for (iter = sch_parm_deletes (parms); iter; iter = g_list_next (iter))
         {
             NOTICE ("EDIT-CONFIG: %s@%s id:%d delete:%s\n",
@@ -2195,24 +2185,21 @@ handle_edit (struct netconf_session *session, xmlNode * rpc)
         }
         for (iter = sch_parm_creates (parms); iter; iter = g_list_next (iter))
         {
-            value = split_path_value ((char *) iter->data);
             NOTICE ("EDIT-CONFIG: %s@%s id:%d create:%s=%s\n",
                     session->username, session->rem_addr, session->id,
-                    (char *) iter->data, value);
+                    (char *) iter->data, edit_value (tree, (char *) iter->data));
         }
         for (iter = sch_parm_merges (parms); iter; iter = g_list_next (iter))
         {
-            value = split_path_value ((char *) iter->data);
             NOTICE ("EDIT-CONFIG: %s@%s id:%d merge:%s=%s\n",
                     session->username, session->rem_addr, session->id,
-                    (char *) iter->data, value);
+                    (char *) iter->data, edit_value (tree, (char *) iter->data));
         }
         for (iter = sch_parm_replaces (parms); iter; iter = g_list_next (iter))
         {
-            value = split_path_value ((char *) iter->data);
             NOTICE ("EDIT-CONFIG: %s@%s id:%d replace:%s=%s\n",
                     session->username, session->rem_addr, session->id,
-                    (char *) iter->data, value);
+                    (char *) iter->data, edit_value (tree, (char *) iter->data));
         }
     }
 
