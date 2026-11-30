@@ -741,7 +741,9 @@ _sch_xml_to_gnode (_sch_xml_to_gnode_parms *_parms, sch_node * schema, sch_ns *n
                         DEBUG ("merge <%s>\n", new_xpath);
 
                     }
-                    else if (g_strcmp0 (new_op, "replace") == 0)
+                    /* (a replace on this entry itself is added by _perform_actions) */
+                    else if (g_strcmp0 (new_op, "replace") == 0 &&
+                             g_strcmp0 (curr_op, new_op) == 0 && depth != 0)
                     {
                         _parms->out_replaces =
                             g_list_append (_parms->out_replaces, g_strdup(new_xpath));
