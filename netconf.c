@@ -311,18 +311,13 @@ generate_apteryx_query_node_paths (GNode *query, GString* qpath, GList *paths)
     if (!query)
         return paths;
 
+    /* (the root node is "/" or has no name) */
     const gchar* qname = (const gchar*) query->data;
-    if (qname)
-        g_string_append_printf (qpath, "%s/", qname);
+    if (qname && qname[0] != '\0' && g_strcmp0 (qname, "/") != 0)
+        g_string_append_printf (qpath, "%s%s", qname[0] == '/' ? "" : "/", qname);
 
     if (g_node_n_children (query) == 0)
-    {
-       /* Remove trailing slash if it exists */
-       if (qpath->len > 0 && qpath->str[qpath->len - 1] == '/')
-            g_string_truncate (qpath, qpath->len - 1);
-
-        paths = g_list_append (paths, g_strdup (qpath->str));
-    }
+        paths = g_list_append (paths, g_strdup (qpath->len ? qpath->str : "/"));
 
     GNode *child = g_node_first_child (query);
     while (child)
@@ -333,10 +328,6 @@ generate_apteryx_query_node_paths (GNode *query, GString* qpath, GList *paths)
 
         child = g_node_next_sibling (child);
     }
-
-    /* Remove trailing slash if it exists */
-    if (qpath->len > 0 && qpath->str[qpath->len - 1] == '/')
-        g_string_truncate (qpath, qpath->len - 1);
 
     return paths;
 }
@@ -1382,7 +1373,7 @@ get_query_to_xml (struct netconf_session *session, xmlNode *rpc, GNode *query,
     if (((logging & LOG_GET) && !(schflags & SCH_F_CONFIG)) ||
         ((logging & LOG_GET_CONFIG) && (schflags & SCH_F_CONFIG)))
     {
-        GString *qpath = g_string_new ("./");
+        GString *qpath = g_string_new ("");
         GList *paths = generate_apteryx_query_node_paths (query, qpath, NULL);
         for (GList *iter = paths; iter; iter = iter->next)
             NOTICE ("%s: %s@%s id:%u path:%s\n",
