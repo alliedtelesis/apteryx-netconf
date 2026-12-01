@@ -19,15 +19,19 @@ Usage:
   apteryx-netconf [OPTION...] - Netconf access to Apteryx
 
 Help Options:
-  -h, --help        Show help options
+  -h, --help           Show help options
 
 Application Options:
-  -d, --debug       Debug
-  -v, --verbose     Verbose
-  -m, --models      Path to yang models(defaults to "./")
-  -u, --unix        Listen on unix socket (defaults to "/tmp/apteryx-netconf")
-  -c, --copy        BASH command to run to copy running->startup
-  -r, --remove      BASH command to run to remove startup config
+  -d, --debug          Debug
+  -v, --verbose        Verbose
+  -b, --background     Background
+  -m, --models         Path to models(defaults to "./")
+  -s, --supported      Name of a file containing a list of supported models
+  -l, --logging        Name of a file containing a list of events to log
+  -u, --unix           Listen on unix socket (defaults to /tmp/apteryx-netconf)
+  -c, --copy           BASH command to run to copy running->startup
+  -r, --remove         BASH command to run to remove startup config
+  -p, --pidfile        Write the process ID to this file
 ```
 
 ```bash
@@ -40,44 +44,58 @@ systemctl restart sshd
 ```
 
 ## Tests
+run.sh builds apteryx-netconf, with Apteryx and apteryx-xml in .build (links there to local
+checkouts are used as they are), and runs it with apteryxd and an sshd. All of them run as the
+user and keep to .build: sshd listens on localhost port 8830 and lets in only the user, with the
+key in .build/client_key, and Apteryx's socket is in .build/run.
+
+In one terminal, build and run it, with verbose output (Ctrl-C stops it all):
 ```bash
-# Build and run a local copy using openssh
 ./run.sh
-# Run the unit tests using pytest
+```
+In another, run the unit tests against it:
+```bash
 python3 -m pytest
 python3 -m pytest -k test_server_capabilities
+```
+or try the Examples below against it.
 
+Or build, run the unit tests and stop (arguments after "test" are passed on to pytest):
+```bash
+./run.sh test
+./run.sh test tests/test_logging.py
 google-chrome .gcov/index.html
 ```
 
 ## Examples
+Against run.sh's apteryx-netconf (see Tests), which has the test models: it lets in the user,
+with the key in .build/client_key. (copy-config to and delete-config of startup run the
+commands given with -c and -r, which run.sh does not give.)
 ```python
+import getpass
 from ncclient import manager
 m = manager.connect(host='localhost',
-                    port=830,
-                    username='manager',
-                    password='friend',
+                    port=8830,
+                    username=getpass.getuser(),
+                    key_filename='.build/client_key',
                     hostkey_verify=False,
                     allow_agent=False,
                     look_for_keys=False)
 
 payload = """
 <config xmlns:xc="urn:ietf:params:xml:ns:netconf:base:1.0" xmlns="urn:ietf:params:xml:ns:netconf:base:1.0">
-  <system xmlns="http://openconfig.net/yang/system">
-    <name>Alfred</name>
-    <arch>x86_64</arch>
-  </system>
+  <test xmlns="http://test.com/ns/yang/testing">
+    <settings>
+      <priority>5</priority>
+    </settings>
+  </test>
 </config>
 """
 m.edit_config(target='running', config=payload).xml
 
-print(m.get_config(source='running', filter=('xpath', '/system/name')).xml)
+print(m.get_config(source='running', filter=('xpath', '/test/settings/priority')).xml)
 
-print(m.get(('subtree', '<system><name /></system>')).xml)
-
-m.copy_config(source='running', target='startup')
-
-m.delete_config(target='startup')
+print(m.get(('subtree', '<test><settings><priority /></settings></test>')).xml)
 
 m.close_session()
 ```
