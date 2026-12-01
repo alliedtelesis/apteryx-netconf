@@ -1,3 +1,4 @@
+import getpass
 import os
 import pytest
 from ncclient import manager
@@ -7,10 +8,11 @@ import apteryx
 
 # TEST CONFIGURATION
 
+# (run.sh's sshd, which logs the user in with its key)
 host = 'localhost'
-port = 830
-username = 'manager'
-password = 'friend'
+port = 8830
+username = getpass.getuser()
+key = os.path.join(os.path.dirname(__file__), '..', '.build', 'client_key')
 
 # TEST HELPERS
 
@@ -190,7 +192,7 @@ def connect():
     return manager.connect(host=host,
                            port=port,
                            username=username,
-                           password=password,
+                           key_filename=key,
                            hostkey_verify=False,
                            allow_agent=False,
                            look_for_keys=False)

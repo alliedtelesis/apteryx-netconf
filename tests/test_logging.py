@@ -1,8 +1,9 @@
 import os
+import re
 import time
 import pytest
 from ncclient.operations import RPCError
-from conftest import connect
+from conftest import connect, username
 
 # LOGGING
 # run.sh keeps apteryx-netconf's messages in .build/apteryx-netconf.log, and starts it with every operation logged
@@ -42,7 +43,8 @@ class Logged:
         print(self.text)
 
     def lines(self, start):
-        return [line for line in self.text.splitlines() if line.startswith(start)]
+        # (without the client's address, which depends on how it connects)
+        return [re.sub(r'@\S* id:', '@ id:', line) for line in self.text.splitlines() if line.startswith(start)]
 
 
 def _config(xml):
@@ -69,7 +71,7 @@ def _edit(xml, expect_error=False):
         except RPCError:
             assert expect_error, 'edit-config should not fail'
         m.close_session()
-    return log.lines('EDIT-CONFIG:'), f'EDIT-CONFIG: manager@(null) id:{sid}'
+    return log.lines('EDIT-CONFIG:'), f'EDIT-CONFIG: {username}@ id:{sid}'
 
 
 def test_logging_edit_config_merge():
@@ -146,7 +148,7 @@ def _get(config=True, filter=None):
         else:
             m.get(filter=filter)
         m.close_session()
-    return log.lines('GET'), f"{'GET-CONFIG' if config else 'GET'}: manager@(null) id:{sid}"
+    return log.lines('GET'), f"{'GET-CONFIG' if config else 'GET'}: {username}@ id:{sid}"
 
 
 def test_logging_get_config():
@@ -184,8 +186,8 @@ def test_logging_lock_unlock():
         m.lock(target='running')
         m.unlock(target='running')
         m.close_session()
-    assert log.lines('LOCK:') == [f'LOCK: manager@(null) id:{sid}']
-    assert log.lines('UNLOCK:') == [f'UNLOCK: manager@(null) id:{sid}']
+    assert log.lines('LOCK:') == [f'LOCK: {username}@ id:{sid}']
+    assert log.lines('UNLOCK:') == [f'UNLOCK: {username}@ id:{sid}']
 
 
 def test_logging_kill_session():
@@ -194,7 +196,7 @@ def test_logging_kill_session():
         other = connect()
         m.kill_session(other.session_id)
         m.close_session()
-    assert log.lines('KILL-SESSION:') == [f'KILL-SESSION: manager@(null) id:{m.session_id}  killed session manager@(null) id:{other.session_id}']
+    assert log.lines('KILL-SESSION:') == [f'KILL-SESSION: {username}@ id:{m.session_id}  killed session {username}@ id:{other.session_id}']
 
 
 def test_logging_close_session():
@@ -202,7 +204,7 @@ def test_logging_close_session():
         m = connect()
         sid = m.session_id
         m.close_session()
-    assert log.lines('CLOSE-SESSION:') == [f'CLOSE-SESSION: manager@(null) id:{sid} closed']
+    assert log.lines('CLOSE-SESSION:') == [f'CLOSE-SESSION: {username}@ id:{sid} closed']
 
 
 # Options
@@ -219,4 +221,6 @@ def test_logging_options():
         m.lock(target='running')
         m.unlock(target='running')
         m.close_session()
-    assert [line.split(':')[0] for line in log.text.splitlines()] == ['LOCK']
+    # (of the operations' messages; run.sh's verbose mode adds others)
+    operations = re.compile(r'^(EDIT-CONFIG|GET-CONFIG|GET|LOCK|UNLOCK|KILL-SESSION|CLOSE-SESSION):')
+    assert [line.split(':')[0] for line in log.text.splitlines() if operations.match(line)] == ['LOCK']
