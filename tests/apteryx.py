@@ -4,7 +4,9 @@ import os
 from ctypes.util import find_library
 
 
-apteryxpath = os.path.abspath(os.path.dirname(__file__) + "/../.build/apteryx/libapteryx.so")
+apteryxpath = os.path.abspath(os.path.dirname(__file__) + "/../.build/usr/lib/libapteryx.so")
+# (run.sh's apteryxd has its socket in .build/run)
+os.environ.setdefault('APTERYX_PATH', os.path.abspath(os.path.dirname(__file__) + "/../.build/run"))
 
 DEBUG = False
 UINT64_MAX = 18446744073709551615

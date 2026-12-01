@@ -5,7 +5,7 @@ ACTION=$1
 # Check required libraries and tools
 if ! pkg-config --exists glib-2.0 libxml-2.0 cunit jansson; then
         echo "Please install glib-2.0, libxml-2.0, jansson and cunit"
-        echo "(sudo apt-get install build-essential libglib2.0-dev libxml2-dev libcunit1-dev libjansson-dev)"
+        echo "(sudo apt-get install build-essential libglib2.0-dev libxml2-dev libcunit1-dev libjansson-dev openssh-server socat)"
         exit 1
 fi
 
@@ -14,24 +14,35 @@ BUILD=$ROOT/.build
 mkdir -p $BUILD
 cd $BUILD
 
-# Generic cleanup
+# Everything runs as the user, and keeps to .build: Apteryx's socket is in
+# .build/run (APTERYX_PATH), and sshd listens only on localhost, port 8830, for
+# the user's own login with the test key (.build/client_key)
+RUN=$BUILD/run
+mkdir -p $RUN
+
+# Generic cleanup (only what this script started, by the PID files in .build)
+function stop {
+        local pidfile=$1
+        if [ -f $pidfile ]; then
+                local pid=`cat $pidfile`
+                kill $pid &> /dev/null
+                for i in $(seq 50); do
+                        kill -0 $pid &> /dev/null || break
+                        sleep 0.1
+                done
+                kill -9 $pid &> /dev/null
+                rm -f $pidfile
+        fi
+}
 function quit {
 	RC=$1
-        # Stop sshd
-        if [ -f /tmp/apteryx-netconf-sshd.pid ]; then
-                sudo kill -9 `cat /tmp/apteryx-netconf-sshd.pid` &> /dev/null
-                sudo rm -f /tmp/apteryx-netconf-sshd.pid
-        fi
-        # Stop apteryx-netconf
-        killall apteryx-netconf &> /dev/null
-        kill `pidof valgrind.bin` &> /dev/null
-        sudo rm /tmp/apteryx-netconf &> /dev/null
-        sudo userdel manager
-        # Stop Apteryx
-        killall -9 apteryxd &> /dev/null
-        rm -f /tmp/apteryx
+        stop $BUILD/sshd.pid
+        stop $BUILD/apteryx-netconf.pid
+        stop $BUILD/apteryxd.pid
+        rm -f $RUN/apteryx
         exit $RC
 }
+trap "quit 130" INT TERM
 
 # Check Apteryx install
 if [ ! -d apteryx ]; then
@@ -39,13 +50,12 @@ if [ ! -d apteryx ]; then
         git clone --depth 1 https://github.com/alliedtelesis/apteryx.git
         rc=$?; if [[ $rc != 0 ]]; then quit $rc; fi
 fi
-if [ ! -f $BUILD/usr/lib/libapteryx.so ]; then
-        echo "Building Apteryx"
-        cd apteryx
-        make install DESTDIR=$BUILD
-        rc=$?; if [[ $rc != 0 ]]; then quit $rc; fi
-        cd $BUILD
-fi
+# (every time, so that changes in a local checkout linked from .build are used)
+echo "Building Apteryx"
+cd apteryx
+make install DESTDIR=$BUILD
+rc=$?; if [[ $rc != 0 ]]; then quit $rc; fi
+cd $BUILD
 
 # Check Apteryx XML Schema library
 if [ ! -d apteryx-xml ]; then
@@ -53,48 +63,37 @@ if [ ! -d apteryx-xml ]; then
         git clone --depth 1 https://github.com/alliedtelesis/apteryx-xml.git
         rc=$?; if [[ $rc != 0 ]]; then quit $rc; fi
 fi
-if [ ! -f $BUILD/usr/lib/libapteryx-schema.so ]; then
-        echo "Building apteryx-xml"
-        cd apteryx-xml
-        rm -f $BUILD/usr/lib/libapteryx-xml.so
-        rm -f $BUILD/usr/lib/libapteryx-schema.so
-        export EXTRA_CFLAGS="-fprofile-arcs -ftest-coverage"
-        export EXTRA_LDFLAGS="-fprofile-arcs -ftest-coverage"
-        make install DESTDIR=$BUILD APTERYX_PATH=$BUILD/apteryx
-        rc=$?; if [[ $rc != 0 ]]; then quit $rc; fi
-        cd $BUILD
-fi
+echo "Building apteryx-xml"
+cd apteryx-xml
+rm -f $BUILD/usr/lib/libapteryx-xml.so
+rm -f $BUILD/usr/lib/libapteryx-schema.so
+export EXTRA_CFLAGS="-fprofile-arcs -ftest-coverage"
+export EXTRA_LDFLAGS="-fprofile-arcs -ftest-coverage"
+make install DESTDIR=$BUILD APTERYX_PATH=$BUILD/apteryx
+rc=$?; if [[ $rc != 0 ]]; then quit $rc; fi
+cd $BUILD
 rm -f $BUILD/etc/apteryx/schema/*
 cp $BUILD/apteryx-xml/models/*.xml $BUILD/etc/apteryx/schema/
 cp $BUILD/apteryx-xml/models/*.map $BUILD/etc/apteryx/schema/
 
-# Check openssh
-if [ ! -d openssh ]; then
-        echo "Downloading openssh"
-        git clone --depth 1 --branch V_8_8_P1 git://anongit.mindrot.org/openssh.git
-        rc=$?; if [[ $rc != 0 ]]; then exit $rc; fi
-fi
-if [ ! -f $BUILD/usr/sbin/sshd ]; then
-        echo "Building openssh"
-        cd openssh
-        autoreconf -fvi
-        ./configure --prefix=/usr --with-privsep-path=$BUILD/empty --with-privsep-user=manager
-        make install-nokeys DESTDIR=$BUILD
-        rc=$?; if [[ $rc != 0 ]]; then exit $rc; fi
-        cd $BUILD
-        mkdir -p $BUILD/empty
-        chmod 755 $BUILD/empty
-        sudo chown root:sys $BUILD/empty
-fi
+# sshd, for the NETCONF subsystem (its own host key and config, and a key for the tests)
 if [ ! -f $BUILD/ssh_host_rsa_key ]; then
-    $BUILD/usr/bin/ssh-keygen -b 2048 -t rsa -f $BUILD/ssh_host_rsa_key -q -N ""
+        ssh-keygen -b 2048 -t rsa -f $BUILD/ssh_host_rsa_key -q -N ""
+fi
+if [ ! -f $BUILD/client_key ]; then
+        ssh-keygen -t ed25519 -f $BUILD/client_key -q -N ""
 fi
 echo -e "
+Port 8830
+ListenAddress localhost
 HostKey $BUILD/ssh_host_rsa_key
-HostKeyAlgorithms ssh-rsa,ssh-dss
-Port 830
+AuthorizedKeysFile $BUILD/client_key.pub
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+StrictModes no
+PidFile $BUILD/sshd.pid
 Subsystem netconf /usr/bin/socat STDIO UNIX:$BUILD/apteryx-netconf.sock
-PidFile /tmp/apteryx-netconf-sshd.pid
 " > $BUILD/sshd_config
 
 # Build
@@ -124,13 +123,17 @@ rc=$?; if [[ $rc != 0 ]]; then quit $rc; fi
 
 # Start Apteryx and populate the database
 export LD_LIBRARY_PATH=$BUILD/usr/lib
-rm -f /tmp/apteryx
-$BUILD/usr/bin/apteryxd -b
+export APTERYX_PATH=$RUN
+# (anything an interrupted run left)
+stop $BUILD/sshd.pid
+stop $BUILD/apteryx-netconf.pid
+stop $BUILD/apteryxd.pid
+rm -f $RUN/apteryx
+$BUILD/usr/bin/apteryxd -b -p $BUILD/apteryxd.pid
 rc=$?; if [[ $rc != 0 ]]; then quit $rc; fi
 
 # Start sshd
-sudo useradd -M -p $(perl -e 'print crypt($ARGV[0], "password")' 'friend') manager
-sudo $BUILD/usr/sbin/sshd -f $BUILD/sshd_config
+/usr/sbin/sshd -f $BUILD/sshd_config -E $BUILD/sshd.log
 rc=$?; if [[ $rc != 0 ]]; then quit $rc; fi
 
 # Parameters
@@ -146,7 +149,7 @@ rm -f $BUILD/apteryx-netconf.sock
 # TEST_WRAPPER="valgrind --leak-check=full"
 # TEST_WRAPPER="valgrind --tool=cachegrind"
 # (its messages are kept, line by line, in apteryx-netconf.log for the tests to check)
-NETCONF="stdbuf -oL $TEST_WRAPPER ../apteryx-netconf $PARAM -m $BUILD/etc/apteryx/schema/ -l netconf-logging-options --unix $BUILD/apteryx-netconf.sock"
+NETCONF="stdbuf -oL $TEST_WRAPPER ../apteryx-netconf $PARAM -m $BUILD/etc/apteryx/schema/ -l netconf-logging-options --unix $BUILD/apteryx-netconf.sock -p $BUILD/apteryx-netconf.pid"
 if [ "$ACTION" == "test" ]; then
         G_SLICE=always-malloc LD_LIBRARY_PATH=$BUILD/usr/lib $NETCONF > $BUILD/apteryx-netconf.log 2>&1
         rc=$?
