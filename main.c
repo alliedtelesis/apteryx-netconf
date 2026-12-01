@@ -101,7 +101,7 @@ static GOptionEntry entries[] = {
     {"logging", 'l', 0, G_OPTION_ARG_STRING, &logging_arg,
      "Name of a file containing a list of events to log", NULL},
     {"unix", 'u', 0, G_OPTION_ARG_STRING, &unix_path,
-     "Listen on unix socket (defaults to /tmp/apteryx-netconf.sock)", NULL},
+     "Listen on unix socket (defaults to /tmp/apteryx-netconf)", NULL},
     {"copy", 'c', 0, G_OPTION_ARG_STRING, &cp_cmd,
      "BASH command to run to copy running->startup", NULL},
     {"remove", 'r', 0, G_OPTION_ARG_STRING, &rm_cmd,
