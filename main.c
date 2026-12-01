@@ -32,6 +32,7 @@ static gchar *logging_arg = NULL;
 static gchar *unix_path = "/tmp/apteryx-netconf";
 static gchar *cp_cmd = NULL;
 static gchar *rm_cmd = NULL;
+static gchar *pid_file = NULL;
 static GThread *g_thread = NULL;
 GMainLoop *g_loop = NULL;
 static int accept_fd = -1;
@@ -105,6 +106,8 @@ static GOptionEntry entries[] = {
      "BASH command to run to copy running->startup", NULL},
     {"remove", 'r', 0, G_OPTION_ARG_STRING, &rm_cmd,
      "BASH command to run to remove startup config", NULL},
+    {"pidfile", 'p', 0, G_OPTION_ARG_STRING, &pid_file,
+     "Write the process ID to this file", NULL},
     {NULL}
 };
 
@@ -130,6 +133,18 @@ main (int argc, char *argv[])
     {
         /* Parent */
         return 0;
+    }
+
+    /* PID file */
+    if (pid_file)
+    {
+        FILE *fp = fopen (pid_file, "w");
+        if (!fp)
+        {
+            g_error ("Failed to create PID file \"%s\"\n", pid_file);
+        }
+        fprintf (fp, "%d\n", getpid ());
+        fclose (fp);
     }
 
     /* Initialization */
@@ -166,6 +181,10 @@ main (int argc, char *argv[])
 
     /* Cleanup Unix socket */
     unlink (unix_path);
+
+    /* Cleanup PID file */
+    if (pid_file)
+        unlink (pid_file);
 
     /* Shutdown */
     netconf_shutdown ();
