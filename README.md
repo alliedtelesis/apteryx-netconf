@@ -26,7 +26,6 @@ Application Options:
   -v, --verbose        Verbose
   -b, --background     Background
   -m, --models         Path to models(defaults to "./")
-  -s, --supported      Name of a file containing a list of supported models
   -l, --logging        Name of a file containing a list of events to log
   -u, --unix           Listen on unix socket (defaults to /tmp/apteryx-netconf)
   -c, --copy           BASH command to run to copy running->startup
