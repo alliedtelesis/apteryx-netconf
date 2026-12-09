@@ -151,6 +151,11 @@ rm -f $BUILD/apteryx-netconf.sock
 # TEST_WRAPPER="valgrind --leak-check=full"
 # TEST_WRAPPER="valgrind --tool=cachegrind"
 # (its messages are kept, line by line, in apteryx-netconf.log for the tests to check)
+# The YANG library, with the features the tests expect (and not "magic"), as
+# what decides what a device offers writes it: apteryx-netconf loads what it
+# lists
+$BUILD/usr/bin/apteryx-yang-library -m $BUILD/etc/apteryx/schema/ dummy test-time ether fast
+rc=$?; if [[ $rc != 0 ]]; then quit $rc; fi
 NETCONF="stdbuf -oL $TEST_WRAPPER ../apteryx-netconf $PARAM -m $BUILD/etc/apteryx/schema/ -l netconf-logging-options --unix $BUILD/apteryx-netconf.sock -p $BUILD/apteryx-netconf.pid"
 if [ "$ACTION" == "test" ]; then
         G_SLICE=always-malloc LD_LIBRARY_PATH=$BUILD/usr/lib $NETCONF > $BUILD/apteryx-netconf.log 2>&1

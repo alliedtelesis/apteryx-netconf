@@ -89,12 +89,17 @@ netconf_accept_thread (gpointer data)
     return NULL;
 }
 
+/* Load every model, and not those the YANG library lists */
+static gboolean all_models = FALSE;
+
 static GOptionEntry entries[] = {
     {"debug", 'd', 0, G_OPTION_ARG_NONE, &apteryx_netconf_debug, "Debug", NULL},
     {"verbose", 'v', 0, G_OPTION_ARG_NONE, &apteryx_netconf_verbose, "Verbose", NULL},
     {"background", 'b', 0, G_OPTION_ARG_NONE, &background, "Background", NULL},
     {"models", 'm', 0, G_OPTION_ARG_STRING, &models_path,
      "Path to models(defaults to \"./\")", NULL},
+    {"all-models", 'a', 0, G_OPTION_ARG_NONE, &all_models,
+     "Load every model with every feature, and not those the YANG library lists", NULL},
     {"logging", 'l', 0, G_OPTION_ARG_STRING, &logging_arg,
      "Name of a file containing a list of events to log", NULL},
     {"unix", 'u', 0, G_OPTION_ARG_STRING, &unix_path,
@@ -146,7 +151,7 @@ main (int argc, char *argv[])
 
     /* Initialization */
     apteryx_init (apteryx_netconf_verbose);
-    if (!netconf_init (models_path, cp_cmd, rm_cmd))
+    if (!netconf_init (models_path, all_models, cp_cmd, rm_cmd))
     {
         g_error ("Failed to load models from \"%s\"\n", models_path);
     }
