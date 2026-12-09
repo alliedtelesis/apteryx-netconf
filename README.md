@@ -43,6 +43,10 @@ echo "Subsystem netconf exec socat STDIO UNIX:/tmp/apteryx-netconf" >> /etc/ssh/
 systemctl restart sshd
 ```
 
+### YANG library
+apteryx-netconf serves the YANG library (`/yang-library`, ietf-yang-library),
+with apteryx-xml's model of it.
+
 ## Tests
 run.sh builds apteryx-netconf, with Apteryx and apteryx-xml in .build (links there to local
 checkouts are used as they are), and runs it with apteryxd and an sshd. All of them run as the
