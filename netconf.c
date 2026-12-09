@@ -31,6 +31,9 @@
 #define RECV_TIMEOUT_SEC 60
 
 static sch_instance *g_schema = NULL;
+static char *g_models_path = NULL;
+/* Every model is loaded, and not those the YANG library lists */
+static bool g_all_models = false;
 
 struct netconf_session
 {
@@ -2950,11 +2953,84 @@ netconf_handle_session (int fd)
     return NULL;
 }
 
+/* The value of a leaf of a tree, or NULL */
+static const char *
+tree_leaf (GNode *tree, const char *name)
+{
+    for (GNode *child = tree ? tree->children : NULL; child; child = child->next)
+    {
+        if (g_strcmp0 (APTERYX_NAME (child), name) == 0)
+            return APTERYX_HAS_VALUE (child) ? APTERYX_VALUE (child) : NULL;
+    }
+    return NULL;
+}
+
+/* Log the modules a YANG library lists that are not loaded */
+static void
+log_missing (sch_instance *schema, GHashTable *modules)
+{
+    GHashTableIter iter;
+    gpointer model;
+
+    g_hash_table_iter_init (&iter, modules);
+    while (g_hash_table_iter_next (&iter, &model, NULL))
+    {
+        bool found = false;
+
+        for (GList *l = sch_get_loaded_models (schema); l && !found; l = l->next)
+            found = g_strcmp0 (((sch_loaded_model *) l->data)->model, model) == 0;
+        if (!found)
+            VERBOSE ("NETCONF: no model \"%s\" (in the YANG library)\n", (char *) model);
+    }
+}
+
+/**
+ * Load the data models the YANG library (/yang-library) lists, with the
+ * features it enables; or with --all-models every model with every feature.
+ * With no YANG library (until what decides what the device offers writes it),
+ * there are none: only what is in no model is loaded.
+ */
+static sch_instance *
+schema_load (void)
+{
+    GNode *library;
+    GHashTable *modules;
+    sch_instance *schema;
+    const char *content_id;
+
+    if (g_all_models)
+        return sch_load_modules (g_models_path, NULL);
+
+    library = apteryx_get_tree (SCH_YANG_LIBRARY_PATH);
+    modules = sch_yang_library_modules (library);
+    if (!modules)
+        modules = g_hash_table_new (g_str_hash, g_str_equal);
+    schema = sch_load_modules (g_models_path, modules);
+    if (schema)
+    {
+        content_id = tree_leaf (library, "content-id");
+        if (content_id)
+        {
+            VERBOSE ("NETCONF: loaded the models in the YANG library (%s)\n", content_id);
+        }
+        else
+        {
+            VERBOSE ("NETCONF: no YANG library, so no models\n");
+        }
+        log_missing (schema, modules);
+    }
+    g_hash_table_destroy (modules);
+    apteryx_free_tree (library);
+    return schema;
+}
+
 bool
-netconf_init (const char *path, const char *cp, const char *rm)
+netconf_init (const char *path, bool all_models, const char *cp, const char *rm)
 {
     /* Load Data Models */
-    g_schema = sch_load (path);
+    g_models_path = g_strdup (path);
+    g_all_models = all_models;
+    g_schema = schema_load ();
     if (!g_schema)
     {
         return false;
@@ -2986,4 +3062,6 @@ netconf_shutdown (void)
     /* Cleanup datamodels */
     if (g_schema)
         sch_free (g_schema);
+    g_schema = NULL;
+    g_free (g_models_path);
 }

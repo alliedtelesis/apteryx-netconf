@@ -913,7 +913,8 @@ def test_edit_config_if_feature_false():
   </test>
 </config>
 """
-    _edit_config_test(payload, expect_err={"tag": "invalid-value", "type": "protocol"})
+    # The feature is not enabled, so there is no such node
+    _edit_config_test(payload, expect_err={"tag": "malformed-message", "type": "rpc"})
 
 
 def test_edit_config_if_feature_true():
@@ -980,7 +981,8 @@ def test_edit_config_if_feature_or_or_false():
   </test>
 </config>
 """
-    _edit_config_test(payload, expect_err={"tag": "invalid-value", "type": "protocol"})
+    # The feature is not enabled, so there is no such node
+    _edit_config_test(payload, expect_err={"tag": "malformed-message", "type": "rpc"})
 
 
 def test_edit_config_create_when_condition_true():

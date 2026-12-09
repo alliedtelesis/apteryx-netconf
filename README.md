@@ -26,6 +26,7 @@ Application Options:
   -v, --verbose        Verbose
   -b, --background     Background
   -m, --models         Path to models(defaults to "./")
+  -a, --all-models     Load every model with every feature, and not those the YANG library lists
   -l, --logging        Name of a file containing a list of events to log
   -u, --unix           Listen on unix socket (defaults to /tmp/apteryx-netconf)
   -c, --copy           BASH command to run to copy running->startup
@@ -43,8 +44,20 @@ systemctl restart sshd
 ```
 
 ### YANG library
-apteryx-netconf serves the YANG library (`/yang-library`, ietf-yang-library),
-with apteryx-xml's model of it.
+apteryx-netconf loads the models the YANG library (`/yang-library`,
+ietf-yang-library) lists, with the features it enables for each, and leaves out
+the nodes of the others (see apteryx-xml's README); its hello lists them, and
+it serves the YANG library (with apteryx-xml's ietf-yang-library model). What
+decides what a device offers writes the YANG library, and every server
+(RESTCONF, NETCONF, gNMI) loads what it lists: apteryx-netconf only reads it.
+With no YANG library there are no models (only what is in no model), until it
+is written: apteryx-xml's `apteryx-yang-library` writes it, run when what the
+device offers changes, or once at boot.
+
+With `--all-models` it loads every model with every feature instead, as when
+nothing decides what the device offers, and neither reads nor watches the YANG
+library (`apteryx-yang-library` with no features named writes it for every
+model and feature, if it is wanted).
 
 ## Tests
 run.sh builds apteryx-netconf, with Apteryx and apteryx-xml in .build (links there to local

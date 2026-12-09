@@ -138,7 +138,6 @@ sch_check_condition_parms (_sch_xml_to_gnode_parms *_parms, sch_node *node, char
 {
     xmlChar *when_clause = xmlGetProp ((xmlNode *) node, BAD_CAST "when");
     xmlChar *must_clause = xmlGetProp ((xmlNode *) node, BAD_CAST "must");
-    xmlChar *if_feature = xmlGetProp ((xmlNode *) node, BAD_CAST "if-feature");
 
     if (when_clause)
     {
@@ -156,14 +155,8 @@ sch_check_condition_parms (_sch_xml_to_gnode_parms *_parms, sch_node *node, char
         xmlFree (must_clause);
     }
 
-    if (if_feature)
-    {
-        _parms->conditions = g_list_append (_parms->conditions, g_strdup (new_xpath));
-        _parms->conditions = g_list_append (_parms->conditions,
-                                                 g_strdup_printf ("if-feature(%s)", (char *) if_feature));
-        DEBUG("if_feature <%s - %s>\n", new_xpath, if_feature);
-        xmlFree (if_feature);
-    }
+    /* There is no if-feature to check: a node whose if-feature is false is
+       left out when the models are loaded (apteryx-xml) */
 }
 
 
