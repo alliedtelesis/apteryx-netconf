@@ -54,6 +54,10 @@ With no YANG library there are no models (only what is in no model), until it
 is written: apteryx-xml's `apteryx-yang-library` writes it, run when what the
 device offers changes, or once at boot.
 
+It watches the YANG library's `content-id`, and loads the models again when it
+changes. A session handles each message with the models current when it
+arrived; its hello is not sent again.
+
 With `--all-models` it loads every model with every feature instead, as when
 nothing decides what the device offers, and neither reads nor watches the YANG
 library (`apteryx-yang-library` with no features named writes it for every
