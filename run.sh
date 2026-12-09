@@ -75,6 +75,8 @@ cd $BUILD
 rm -f $BUILD/etc/apteryx/schema/*
 cp $BUILD/apteryx-xml/models/*.xml $BUILD/etc/apteryx/schema/
 cp $BUILD/apteryx-xml/models/*.map $BUILD/etc/apteryx/schema/
+# The YANG library model, from apteryx-xml
+cp $BUILD/apteryx-xml/yang/ietf-yang-library.xml $BUILD/etc/apteryx/schema/
 
 # sshd, for the NETCONF subsystem (its own host key and config, and a key for the tests)
 if [ ! -f $BUILD/ssh_host_rsa_key ]; then
