@@ -30,10 +30,39 @@
 #define DEFAULT_LANG "en"
 #define RECV_TIMEOUT_SEC 60
 
-static sch_instance *g_schema = NULL;
+/* The data models. A session holds the ones current when its last message
+ * arrived while it handles that message, so that a reload (when the enabled
+ * YANG features change) can replace them without pulling them out from
+ * under it. */
+static sch_instance *g_current = NULL;
+static GMutex g_schema_lock;
+static __thread sch_instance *t_schema = NULL;
+#define g_schema (t_schema ? t_schema : g_current)
 static char *g_models_path = NULL;
 /* Every model is loaded, and not those the YANG library lists */
 static bool g_all_models = false;
+/* The content-id of the YANG library the models were loaded from */
+static char *g_content_id = NULL;
+static GMutex g_reload_lock;
+
+/* Hold the current data models for this thread, letting go of any it held */
+static void
+schema_hold (void)
+{
+    sch_instance *old = t_schema;
+
+    g_mutex_lock (&g_schema_lock);
+    t_schema = sch_ref (g_current);
+    g_mutex_unlock (&g_schema_lock);
+    sch_free (old);
+}
+
+static void
+schema_release (void)
+{
+    sch_free (t_schema);
+    t_schema = NULL;
+}
 
 struct netconf_session
 {
@@ -2776,8 +2805,8 @@ receive_message (struct netconf_session *session, int *rlen)
     return message;
 }
 
-void *
-netconf_handle_session (int fd)
+static void *
+netconf_session_run (int fd)
 {
     struct netconf_session *session = create_session (fd);
     struct ucred ucred;
@@ -2845,6 +2874,9 @@ netconf_handle_session (int fd)
             netconf_global_stats.dropped_sessions++;
             break;
         }
+
+        /* Handle it with the data models current now */
+        schema_hold ();
 
         /* Parse RPC */
         doc = xmlParseMemory (message, len);
@@ -2953,6 +2985,17 @@ netconf_handle_session (int fd)
     return NULL;
 }
 
+void *
+netconf_handle_session (int fd)
+{
+    void *ret;
+
+    schema_hold ();
+    ret = netconf_session_run (fd);
+    schema_release ();
+    return ret;
+}
+
 /* The value of a leaf of a tree, or NULL */
 static const char *
 tree_leaf (GNode *tree, const char *name)
@@ -2986,9 +3029,10 @@ log_missing (sch_instance *schema, GHashTable *modules)
 
 /**
  * Load the data models the YANG library (/yang-library) lists, with the
- * features it enables; or with --all-models every model with every feature.
- * With no YANG library (until what decides what the device offers writes it),
- * there are none: only what is in no model is loaded.
+ * features it enables, and note its content-id; or with --all-models every
+ * model with every feature. With no YANG library (until what decides what the
+ * device offers writes it), there are none: only what is in no model is
+ * loaded.
  */
 static sch_instance *
 schema_load (void)
@@ -2996,7 +3040,6 @@ schema_load (void)
     GNode *library;
     GHashTable *modules;
     sch_instance *schema;
-    const char *content_id;
 
     if (g_all_models)
         return sch_load_modules (g_models_path, NULL);
@@ -3008,10 +3051,11 @@ schema_load (void)
     schema = sch_load_modules (g_models_path, modules);
     if (schema)
     {
-        content_id = tree_leaf (library, "content-id");
-        if (content_id)
+        g_free (g_content_id);
+        g_content_id = g_strdup (tree_leaf (library, "content-id"));
+        if (g_content_id)
         {
-            VERBOSE ("NETCONF: loaded the models in the YANG library (%s)\n", content_id);
+            VERBOSE ("NETCONF: loaded the models in the YANG library (%s)\n", g_content_id);
         }
         else
         {
@@ -3024,15 +3068,55 @@ schema_load (void)
     return schema;
 }
 
+/**
+ * The YANG library has changed: load the data models it lists. Sessions go
+ * on with the models they have until their next message; their hello is not
+ * sent again.
+ */
+static bool
+yang_library_changed (const char *path, const char *value)
+{
+    sch_instance *schema;
+    sch_instance *old;
+
+    (void) path;
+    g_mutex_lock (&g_reload_lock);
+    if (!value || g_strcmp0 (value, g_content_id) == 0)
+    {
+        g_mutex_unlock (&g_reload_lock);
+        return true;
+    }
+    schema = schema_load ();
+    if (!schema)
+    {
+        ERROR ("NETCONF: failed to load the models in the YANG library, keeping those loaded\n");
+        g_mutex_unlock (&g_reload_lock);
+        return true;
+    }
+    g_mutex_lock (&g_schema_lock);
+    old = g_current;
+    g_current = schema;
+    g_mutex_unlock (&g_schema_lock);
+    g_mutex_unlock (&g_reload_lock);
+    sch_free (old);
+    return true;
+}
+
 bool
 netconf_init (const char *path, bool all_models, const char *cp, const char *rm)
 {
-    /* Load Data Models */
+    /* Load Data Models, and load them again when the YANG library changes */
     g_models_path = g_strdup (path);
     g_all_models = all_models;
-    g_schema = schema_load ();
-    if (!g_schema)
+    if (!all_models)
+        apteryx_watch (SCH_YANG_LIBRARY_CONTENT_ID, yang_library_changed);
+    g_mutex_lock (&g_reload_lock);
+    g_current = schema_load ();
+    g_mutex_unlock (&g_reload_lock);
+    if (!g_current)
     {
+        if (!all_models)
+            apteryx_unwatch (SCH_YANG_LIBRARY_CONTENT_ID, yang_library_changed);
         return false;
     }
 
@@ -3059,9 +3143,12 @@ netconf_init (const char *path, bool all_models, const char *cp, const char *rm)
 void
 netconf_shutdown (void)
 {
+    if (!g_all_models)
+        apteryx_unwatch (SCH_YANG_LIBRARY_CONTENT_ID, yang_library_changed);
     /* Cleanup datamodels */
-    if (g_schema)
-        sch_free (g_schema);
-    g_schema = NULL;
+    if (g_current)
+        sch_free (g_current);
+    g_current = NULL;
     g_free (g_models_path);
+    g_free (g_content_id);
 }
